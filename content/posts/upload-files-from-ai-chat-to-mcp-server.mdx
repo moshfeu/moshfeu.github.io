@@ -106,6 +106,8 @@ ChatGPT has an extension for this, [`openai/fileParams`](https://developers.open
 }
 ```
 
+All four properties have to be declared, and only `download_url` and `file_id` are required. The docs do not say whether this works for a custom connector without a widget, and it does.
+
 ChatGPT passes a temporary download link in that argument, and the server downloads the file and stores it. The direction is reversed: nothing has to leave the sandbox, and there is no need for a widget or CORS settings.
 
 I found no equivalent for Claude, so Claude keeps the signed URL flow. A [general proposal for file inputs in MCP](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2356) was closed without being merged, and the work continues as an [experimental extension](https://github.com/modelcontextprotocol/experimental-ext-file-uploads).
@@ -114,14 +116,15 @@ I found no equivalent for Claude, so Claude keeps the signed URL flow. A [genera
 
 The first real call was refused by our own host allowlist. The link was not on an `openai.com` domain. It was on Azure blob storage, with a host like `oaisdmntpr<region>.blob.core.windows.net`.
 
-ChatGPT explained it as the upload service blocking the file. The server log showed the real host. After allowing that pattern, the upload worked.
+ChatGPT explained it as the upload service blocking the file. The server log showed the real host. The server logs the host name only, because the link itself grants access to the file. After allowing that pattern, the upload worked.
 
 Since the server downloads a link it receives as input, it needs some limits:
 
 - HTTPS only
 - A host allowlist
 - No redirects
-- A size cap
+- A size cap, enforced while downloading
+- A timeout
 - The image type is judged from the bytes, not from the declared type
 
 A name pattern on Azure storage is not proof that OpenAI owns the account, so the other checks matter.
