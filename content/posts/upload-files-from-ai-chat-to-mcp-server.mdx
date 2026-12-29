@@ -1,0 +1,131 @@
+---
+title: Uploading Files from an AI Chat to an MCP Server
+tags: ["mcp", "ai", "claude", "chatgpt", "s3"]
+slug: upload-files-from-ai-chat-to-mcp-server
+date: 2026-12-29
+---
+
+## Background
+
+I have my own MCP server, and I want to attach files to it from an AI chat: an image attached to the conversation, or a file the agent has on its disk.
+
+Claude, an AI coding agent, is the one that solved this. I directed it and tested.
+
+This post is about files that are publicly readable. Protected or private files are a topic for another post.
+
+## The Problem
+
+The obvious way is to send the file as a base64 string in a tool argument. The catch is that tool arguments are written by the model, so every byte of the file goes through it. This is practical only for very small images.
+
+The bytes need to reach the server without going through the model.
+
+## Signed URL Upload
+
+The first solution has three steps:
+
+1. The agent calls `create_upload`. The server returns a signed S3 `PUT` URL and a path. The URL is valid for 10 minutes and only for the declared content type and size.
+2. The agent sends the file from its sandbox straight to S3.
+3. The agent calls `finalize_upload`, and the server attaches the file.
+
+The second step is a plain HTTP request:
+
+```bash
+curl --upload-file photo.jpg -H "Content-Type: image/jpeg" "$UPLOAD_URL"
+```
+
+The server does not take the agent's word that the upload succeeded. In `finalize_upload` it checks that the path was issued for that target and id, that the object exists, and that its type and size are allowed.
+
+### Signing the URL
+
+With AWS SDK v3 there is one detail to get right:
+
+```ts
+const client = new S3Client({
+  region,
+  // Otherwise the signed URL demands the checksum of an empty body.
+  requestChecksumCalculation: 'WHEN_REQUIRED',
+})
+
+const command = new PutObjectCommand({
+  Bucket: bucket,
+  Key: key,
+  ContentType: contentType,
+  ContentLength: size,
+})
+
+const url = await getSignedUrl(client, command, {
+  expiresIn: 600,
+  signableHeaders: new Set(['content-type', 'content-length']),
+})
+```
+
+Signing `content-type` and `content-length` means the URL cannot be used to upload a different type or a bigger file.
+
+To share this between several MCP servers, the wiring lives in a small library: [moshfeu-mcp-upload](https://github.com/moshfeu/moshfeu-mcp-upload). It covers the signed URL flow only, and its automated tests use a stubbed storage.
+
+### Network Access
+
+The agent's sandbox must be allowed to reach the bucket's host. Connecting an MCP server does not allow any domain for the sandbox, because MCP calls do not go through it.
+
+## The ChatGPT Sandbox Has No Internet Access
+
+In ChatGPT the second step failed:
+
+```
+curl: (6) Could not resolve host
+```
+
+The sandbox had no internet access, and my account had no setting to allow a domain.
+
+## Letting the Server Download the File
+
+ChatGPT has an extension for this, [`openai/fileParams`](https://developers.openai.com/plugins/reference). The tool declares which of its arguments is a file:
+
+```json
+{
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "object",
+        "properties": {
+          "download_url": { "type": "string" },
+          "file_id": { "type": "string" },
+          "mime_type": { "type": "string" },
+          "file_name": { "type": "string" }
+        },
+        "required": ["download_url", "file_id"],
+        "additionalProperties": false
+      }
+    },
+    "required": ["file"]
+  },
+  "_meta": {
+    "openai/fileParams": ["file"]
+  }
+}
+```
+
+ChatGPT passes a temporary download link in that argument, and the server downloads the file and stores it. The direction is reversed: nothing has to leave the sandbox, and there is no need for a widget or CORS settings.
+
+I found no equivalent for Claude, so Claude keeps the signed URL flow. A [general proposal for file inputs in MCP](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2356) was closed without being merged, and the work continues as an [experimental extension](https://github.com/modelcontextprotocol/experimental-ext-file-uploads).
+
+### The Download Host
+
+The first real call was refused by our own host allowlist. The link was not on an `openai.com` domain. It was on Azure blob storage, with a host like `oaisdmntpr<region>.blob.core.windows.net`.
+
+ChatGPT explained it as the upload service blocking the file. The server log showed the real host. After allowing that pattern, the upload worked.
+
+Since the server downloads a link it receives as input, it needs some limits:
+
+- HTTPS only
+- A host allowlist
+- No redirects
+- A size cap
+- The image type is judged from the bytes, not from the declared type
+
+A name pattern on Azure storage is not proof that OpenAI owns the account, so the other checks matter.
+
+## Where It Stands
+
+The ChatGPT tool is confirmed with a real upload. It is still a trial: images only, inside a private app, and not yet part of the library.
