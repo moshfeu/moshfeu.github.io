@@ -7,23 +7,30 @@ date: 2026-12-29
 
 ## Background
 
-I have my own MCP server, and I want to attach files to it from an AI chat: an image attached to the conversation, or a file the agent has on its disk.
+I have a private app with its own MCP server, and I want to attach files to it from an AI chat: an image added to the conversation, or a file the agent has on its disk.
 
 Claude, an AI coding agent, is the one that solved this. I directed it and tested.
 
 This post is about files that are publicly readable. Protected or private files are a topic for another post.
 
+## The Environment
+
+- An MCP server written in TypeScript, using the official MCP SDK and Zod
+- Files stored in an S3 bucket with public read access, using AWS SDK v3
+- Two clients, Claude and ChatGPT, both connected to the same server
+- Each agent can run commands in its own sandbox
+
 ## The Problem
 
 The obvious way is to send the file as a base64 string in a tool argument. The catch is that tool arguments are written by the model, so every byte of the file goes through it. This is practical only for very small images.
 
-The bytes need to reach the server without going through the model.
+The bytes need to reach the server, or the storage, without going through the model.
 
 ## Signed URL Upload
 
 The first solution has three steps:
 
-1. The agent calls `create_upload`. The server returns a signed S3 `PUT` URL and a path. The URL is valid for 10 minutes and only for the declared content type and size.
+1. The agent calls `create_upload`. The server returns a signed S3 `PUT` URL and a path.
 2. The agent sends the file from its sandbox straight to S3.
 3. The agent calls `finalize_upload`, and the server attaches the file.
 
@@ -33,7 +40,54 @@ The second step is a plain HTTP request:
 curl --upload-file photo.jpg -H "Content-Type: image/jpeg" "$UPLOAD_URL"
 ```
 
-The server does not take the agent's word that the upload succeeded. In `finalize_upload` it checks that the path was issued for that target and id, that the object exists, and that its type and size are allowed.
+### The Interfaces
+
+The same wiring is useful for more than one MCP server, so it lives in a small library: [moshfeu-mcp-upload](https://github.com/moshfeu/moshfeu-mcp-upload). It covers the signed URL flow only.
+
+The storage is behind an interface, so S3 is just one implementation:
+
+```ts
+interface UploadStorage {
+  signUpload(request: UploadRequest): Promise<SignedUpload>
+  /** null when nothing was uploaded at `key`. */
+  stat(key: string): Promise<StoredFile | null>
+  publicUrl(key: string): string
+}
+```
+
+Each thing a file can be attached to is a target:
+
+```ts
+interface UploadTarget {
+  /** Shown to the agent: what this is and whose id it takes. */
+  description: string
+  folder: (id: string) => string
+  contentTypes: readonly string[]
+  maxBytes: number
+  /** Extra optional inputs of `finalize_upload`, passed to `attach`. */
+  fields?: z.ZodRawShape
+  attach: (id: string, file: UploadedFile, fields: Record<string, unknown>) => Promise<unknown>
+}
+```
+
+The server only has to describe its targets. A new kind of upload is a new entry:
+
+```ts
+const tools = createUploadTools({
+  storage: new S3UploadStorage(() => ({ region, bucket, credentials })),
+  targets: {
+    cover: {
+      description: "an item's cover picture; id is the item id",
+      folder: id => `items/${id}`,
+      contentTypes: ['image/jpeg', 'image/png'],
+      maxBytes: 8 * 1024 * 1024,
+      attach: (id, { url }) => setCover(id, url),
+    },
+  },
+})
+```
+
+The tool descriptions explain the three steps to the agent, including what to do when it cannot send the bytes: tell the user.
 
 ### Signing the URL
 
@@ -59,9 +113,19 @@ const url = await getSignedUrl(client, command, {
 })
 ```
 
-Signing `content-type` and `content-length` means the URL cannot be used to upload a different type or a bigger file.
+The URL is valid for 10 minutes. Signing `content-type` and `content-length` means it cannot be used to upload a different type or a bigger file.
 
-To share this between several MCP servers, the wiring lives in a small library: [moshfeu-mcp-upload](https://github.com/moshfeu/moshfeu-mcp-upload). It covers the signed URL flow only, and its automated tests use a stubbed storage.
+### Checking the Upload
+
+The server does not take the agent's word that the upload succeeded. `finalize_upload` first checks that the path was issued for that target and id, and then looks at the stored object:
+
+```ts
+const stored = await storage.stat(path)
+if (!stored) throw new UploadError('No file found at that path (did the PUT succeed?)')
+if (stored.contentType !== contentType || stored.size > target.maxBytes) {
+  throw new UploadError('The uploaded file does not match what was requested')
+}
+```
 
 ### Network Access
 
@@ -79,36 +143,42 @@ The sandbox had no internet access, and my account had no setting to allow a dom
 
 ## Letting the Server Download the File
 
-ChatGPT has an extension for this, [`openai/fileParams`](https://developers.openai.com/plugins/reference). The tool declares which of its arguments is a file:
+ChatGPT has an extension for this, [`openai/fileParams`](https://developers.openai.com/plugins/reference). The tool declares which of its arguments is a file, and ChatGPT fills that argument with a temporary download link. The server downloads the file and stores it.
 
-```json
-{
-  "inputSchema": {
-    "type": "object",
-    "properties": {
-      "file": {
-        "type": "object",
-        "properties": {
-          "download_url": { "type": "string" },
-          "file_id": { "type": "string" },
-          "mime_type": { "type": "string" },
-          "file_name": { "type": "string" }
-        },
-        "required": ["download_url", "file_id"],
-        "additionalProperties": false
-      }
+The direction is reversed: nothing has to leave the sandbox, and there is no need for a widget or CORS settings. The docs do not say whether this works for a custom connector without a widget, and it does.
+
+```ts
+/** All four properties are declared, and only two are required. */
+const OpenAIFile = z.strictObject({
+  download_url: z.string(),
+  file_id: z.string(),
+  mime_type: z.string().optional(),
+  file_name: z.string().optional(),
+})
+
+server.registerTool(
+  'upload_attachment',
+  {
+    title: 'Upload Attachment',
+    description:
+      'ChatGPT only: attaches an image the user added to the chat. ' +
+      'Prefer it over create_upload in ChatGPT.',
+    inputSchema: {
+      file: OpenAIFile.describe('The attached image'),
+      id: z.string().describe('The item id'),
     },
-    "required": ["file"]
+    _meta: { 'openai/fileParams': ['file'] },
   },
-  "_meta": {
-    "openai/fileParams": ["file"]
+  async ({ file, id }) => {
+    const bytes = await downloadAttachment(file.download_url, MAX_BYTES)
+    const contentType = sniffImageType(bytes)
+    if (!contentType) throw new Error('The file is not a supported image')
+    const url = await putPhoto(`items/${id}`, bytes, contentType)
+    await setCover(id, url)
+    return { content: [{ type: 'text', text: url }] }
   }
-}
+)
 ```
-
-All four properties have to be declared, and only `download_url` and `file_id` are required. The docs do not say whether this works for a custom connector without a widget, and it does.
-
-ChatGPT passes a temporary download link in that argument, and the server downloads the file and stores it. The direction is reversed: nothing has to leave the sandbox, and there is no need for a widget or CORS settings.
 
 I found no equivalent for Claude, so Claude keeps the signed URL flow. A [general proposal for file inputs in MCP](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2356) was closed without being merged, and the work continues as an [experimental extension](https://github.com/modelcontextprotocol/experimental-ext-file-uploads).
 
@@ -116,19 +186,58 @@ I found no equivalent for Claude, so Claude keeps the signed URL flow. A [genera
 
 The first real call was refused by our own host allowlist. The link was not on an `openai.com` domain. It was on Azure blob storage, with a host like `oaisdmntpr<region>.blob.core.windows.net`.
 
-ChatGPT explained it as the upload service blocking the file. The server log showed the real host. The server logs the host name only, because the link itself grants access to the file. After allowing that pattern, the upload worked.
+ChatGPT explained it as the upload service blocking the file. The server log showed the real host. After allowing that pattern, the upload worked.
 
-Since the server downloads a link it receives as input, it needs some limits:
+The server downloads a link it receives as input, so the download needs limits:
 
-- HTTPS only
-- A host allowlist
-- No redirects
-- A size cap, enforced while downloading
-- A timeout
-- The image type is judged from the bytes, not from the declared type
+```ts
+const ALLOWED_HOSTS = [
+  /\.oaiusercontent\.com$/,
+  /\.openai\.com$/,
+  // ChatGPT's attachment storage: one Azure account per region.
+  /^oaisdmntpr[a-z0-9]+\.blob\.core\.windows\.net$/,
+]
 
-A name pattern on Azure storage is not proof that OpenAI owns the account, so the other checks matter.
+async function downloadAttachment(rawUrl: string, maxBytes: number): Promise<Buffer> {
+  const url = new URL(rawUrl)
+  if (url.protocol !== 'https:') throw new Error('download_url must be an https URL')
+  if (!ALLOWED_HOSTS.some(pattern => pattern.test(url.hostname))) {
+    // The host name only: the link itself grants access to the file.
+    throw new Error(`Downloads from ${url.hostname} are not allowed`)
+  }
+
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) })
+  if (!response.ok || !response.body) {
+    throw new Error(`Could not download the attachment (HTTP ${response.status})`)
+  }
+
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of response.body) {
+    size += chunk.length
+    if (size > maxBytes) throw new Error('File is too large')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+```
+
+A name pattern on Azure storage is not proof that OpenAI owns the account, so the other checks matter. One of them is judging the image type from the bytes, not from what the client declares:
+
+```ts
+const SIGNATURES = {
+  'image/jpeg': (b: Buffer) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  'image/png': (b: Buffer) =>
+    b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/webp': (b: Buffer) =>
+    b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP',
+  'image/gif': (b: Buffer) => /^GIF8[79]a/.test(b.toString('latin1', 0, 6)),
+}
+
+const sniffImageType = (bytes: Buffer) =>
+  Object.entries(SIGNATURES).find(([, matches]) => matches(bytes))?.[0] ?? null
+```
 
 ## Where It Stands
 
-The ChatGPT tool is confirmed with a real upload. It is still a trial: images only, inside a private app, and not yet part of the library.
+The ChatGPT tool is confirmed with a real upload. It is still a trial that handles images only, and it is not yet part of the library.
