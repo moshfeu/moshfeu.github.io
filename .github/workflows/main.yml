@@ -10,6 +10,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    # Shared with PR previews: one push to gatsby-pages at a time.
+    concurrency:
+      group: gatsby-pages-publish
+      queue: max
+
     strategy:
       matrix:
         node-version: [22.x]
