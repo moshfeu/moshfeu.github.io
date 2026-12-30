@@ -8,8 +8,11 @@ env:
 
 jobs:
   build:
-    # Forks get a read-only token, so they can't publish.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Skips forks (read-only token) and Dependabot (unreviewed dependency code
+    # would be served from the site's own domain).
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     concurrency:
       group: preview-build-${{ github.event.pull_request.number }}
