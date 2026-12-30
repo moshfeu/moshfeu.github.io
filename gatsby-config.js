@@ -1,4 +1,21 @@
+// Set only by the PR preview workflow, e.g. "/pr-preview/pr-12".
+const previewPathPrefix = process.env.PREVIEW_PATH_PREFIX
+
+// Previews must not count as real visits.
+const analyticsPlugins = previewPathPrefix
+  ? []
+  : [
+      {
+        resolve: `gatsby-plugin-google-gtag`,
+        options: {
+          trackingIds: ["UA-118358576-1"],
+        },
+      },
+    ]
+
 module.exports = {
+  // Applied only when building with --prefix-paths.
+  pathPrefix: previewPathPrefix,
   plugins: [
     {
       resolve: 'gatsby-plugin-react-svg',
@@ -8,12 +25,7 @@ module.exports = {
         }
       }
     },
-    {
-      resolve: `gatsby-plugin-google-gtag`,
-      options: {
-        trackingIds: ["UA-118358576-1"],
-      },
-    },
+    ...analyticsPlugins,
     {
       resolve: "gatsby-theme-blog",
       options: {
