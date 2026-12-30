@@ -69,7 +69,7 @@ jobs:
           url="https://${GITHUB_REPOSITORY#*/}/$PREVIEW_DIR/"
           body="$MARKER
           Preview: $url
-          Built from $SHA. It can take a minute to go live, and the next production deploy removes it."
+          Built from $SHA merged into the base branch. It can take a minute to go live, and the next production deploy removes it."
           comments="repos/$GITHUB_REPOSITORY/issues"
           id=$(gh api --paginate "$comments/$PR/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARKER))) | .id' | head -n 1)
