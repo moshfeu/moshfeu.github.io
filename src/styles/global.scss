@@ -24,3 +24,8 @@ body {
 video {
   width: 100%;
 }
+
+// Long inline code (hosts, paths) must wrap, or it widens the page on mobile.
+:not(pre) > code {
+  overflow-wrap: anywhere;
+}
