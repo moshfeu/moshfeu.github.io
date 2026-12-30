@@ -7,11 +7,7 @@ date: 2026-12-29
 
 ## Background
 
-I have a private app with its own MCP server, and I want to attach files to it from an AI chat: an image added to the conversation, or a file the agent has on its disk.
-
-Claude, an AI coding agent, is the one that solved this. I directed it and tested.
-
-This post is about files that are publicly readable. Protected or private files are a topic for another post.
+I have a private app with its own MCP server, and I want to attach files to it from an AI chat: an image added to the conversation, or a file the agent has on its disk. Fittingly, an AI coding agent (Claude) did the solving, while I directed and tested.
 
 ## The Environment
 
@@ -237,7 +233,3 @@ const SIGNATURES = {
 const sniffImageType = (bytes: Buffer) =>
   Object.entries(SIGNATURES).find(([, matches]) => matches(bytes))?.[0] ?? null
 ```
-
-## Where It Stands
-
-The ChatGPT tool is confirmed with a real upload. It is still a trial that handles images only, and it is not yet part of the library.
