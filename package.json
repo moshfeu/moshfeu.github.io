@@ -10,6 +10,9 @@
     "node": ">=22"
   },
   "license": "MIT",
+  "resolutions": {
+    "webpack": "~5.111.0"
+  },
   "dependencies": {
     "gatsby": "^4.25.0",
     "gatsby-plugin-google-fonts": "^1.0.1",
