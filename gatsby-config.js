@@ -1,7 +1,7 @@
 // Set only by the PR preview workflow, e.g. "/pr-preview/pr-12".
 const previewPathPrefix = process.env.PREVIEW_PATH_PREFIX
 
-// Previews must not count as real visits.
+// Previews must not count in Google Analytics.
 const analyticsPlugins = previewPathPrefix
   ? []
   : [
