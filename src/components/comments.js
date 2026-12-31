@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react"
 import { useDarkMode } from "../hooks/useDarkMode"
+import { isDarkMode } from "../utils/colorMode"
 import { REPO } from "../utils/commentsThread"
 
 // https://utteranc.es - each post's comments live in a GitHub issue.
@@ -19,7 +20,7 @@ const Comments = () => {
       src: `${ORIGIN}/client.js`,
       repo: REPO,
       "issue-term": "pathname",
-      theme: themeName(document.body.classList.contains("dark-mode")),
+      theme: themeName(isDarkMode()),
       crossorigin: "anonymous",
       async: "",
     }).forEach(([name, value]) => script.setAttribute(name, value))
