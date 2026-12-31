@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from "react"
 import { useDarkMode } from "../hooks/useDarkMode"
+import { REPO } from "../utils/commentsThread"
 
 // https://utteranc.es - each post's comments live in a GitHub issue.
 // Needs the utterances app installed on the repo.
-const REPO = "moshfeu/moshfeu.github.io"
 const ORIGIN = "https://utteranc.es"
 
 const themeName = dark => (dark ? "github-dark" : "github-light")
