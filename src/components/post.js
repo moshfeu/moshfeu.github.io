@@ -11,6 +11,8 @@ import PostHero from "../gatsby-theme-blog/components/post-hero"
 import Layout from "../gatsby-theme-blog/components/layout"
 import SEO from "../gatsby-theme-blog/components/seo"
 import Tags from "./tags"
+import Comments from "./comments"
+import AgentInvite from "./agent-invite"
 import components from "./mdx/components"
 import { graphql } from "gatsby"
 import Link from "./mdx/link"
@@ -58,6 +60,8 @@ const Post = ({
               )}
             </section>
           </article>
+          <AgentInvite pathname={location.pathname} />
+          <Comments key={location.pathname} />
         </main>
       </Layout>
     </>
