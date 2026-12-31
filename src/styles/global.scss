@@ -9,6 +9,14 @@ body {
     --link-color: #007acc;
     --text-color: inherit;
     --planet-emoji: "🕶️";
+
+    --color-text: #282c35;
+    --color-background: #fff;
+    --color-primary: #007acc;
+    --color-secondary: #1b1f23;
+    --color-muted: hsla(0, 0%, 0%, 0.2);
+    --color-heading: #282c35;
+    --color-highlight: #00ff00;
   }
 
   &.dark-mode {
@@ -18,6 +26,14 @@ body {
     --link-color: #ffeb00;
     --text-color: #fffee9;
     --planet-emoji: "👀";
+
+    --color-text: rgba(255, 255, 255, 0.86);
+    --color-background: #232129;
+    --color-primary: #d9bae8;
+    --color-secondary: rgba(255, 255, 255, 0.86);
+    --color-muted: hsla(0, 0%, 100%, 0.2);
+    --color-heading: #fff;
+    --color-highlight: #663399;
   }
 }
 
