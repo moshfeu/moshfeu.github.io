@@ -1,7 +1,7 @@
 // @ts-check
 
 const path = require("path")
-const _ = require("lodash")
+const tagPath = require("./src/utils/tagPath")
 
 exports.createPages = async ({ actions, graphql, reporter }) => {
   const { createPage } = actions
@@ -30,7 +30,7 @@ exports.createPages = async ({ actions, graphql, reporter }) => {
   // Make tag pages
   tags.forEach(tag => {
     createPage({
-      path: `/tag/${_.kebabCase(tag.fieldValue)}/`,
+      path: tagPath(tag.fieldValue),
       component: tagTemplate,
       context: {
         tag: tag.fieldValue,
