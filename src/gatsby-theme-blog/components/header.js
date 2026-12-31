@@ -5,6 +5,7 @@ import Helmet from "react-helmet"
 import { css, Box } from "theme-ui"
 import { Link, useStaticQuery, graphql } from "gatsby"
 import { useGAEvent } from "../../hooks/useGAEvent"
+import { isDarkMode, toggleColorMode } from "../../utils/colorMode"
 
 import logo from "../../../content/assets/avatar.png"
 import * as styles from "./header.module.scss"
@@ -16,12 +17,9 @@ export default function Header({ title }) {
       event_category: "ui",
       event_label: "toggleDarkMode",
       value:
-        typeof document !== "undefined" &&
-        document.body.classList.contains("dark-mode").toString(),
+        typeof document !== "undefined" && isDarkMode().toString(),
     },
-    () => {
-      document.body.classList.toggle("dark-mode")
-    }
+    toggleColorMode
   )
 
   return (
